@@ -1,5 +1,7 @@
 *
 !server.mjs
 !archive.mjs
+!access.mjs
+!screens.mjs
 !content
 !content/*.enc

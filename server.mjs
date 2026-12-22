@@ -1,16 +1,12 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createAccess } from './access.mjs';
+import { backGuard } from './screens.mjs';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { archiveKey, documents, openDocument } from './archive.mjs';
 
 const key = archiveKey(process.env.ARCHIVE_KEY);
-const password = process.env.FAMILY_PASSWORD;
-if (!password || password.length < 12 || password === process.env.ARCHIVE_KEY) {
-  throw new Error('Set a separate FAMILY_PASSWORD with at least 12 characters.');
-}
-const digest = value => createHash('sha256').update(value).digest();
-const expected = digest('Basic ' + Buffer.from('family:' + password).toString('base64'));
+const authorize = createAccess(key);
 const routes = new Map();
 const links = [];
 let html;
@@ -39,6 +35,16 @@ html = html.replace(/data:image\/jpeg;base64,([a-zA-Z0-9+/=]+)/g, (_, base64) =>
 const menu = `
 <style>
 .downloads{margin-left:auto;margin-right:8px}
+header form{margin:0 0 0 8px}
+header form button{white-space:nowrap}
+@media(max-width:650px){
+  header .pill span,header kbd{display:none}
+  header .pill{padding:10px}
+  header .mark{font-size:clamp(17px,5.8vw,24px)}
+  header form{margin-left:5px}
+  header form .pill{font-size:12px;padding:10px 8px}
+}
+@media(max-width:375px){header .mark svg{display:none}}
 #downloads{width:min(430px,93vw);color:var(--ink)}
 #downloads .inner a{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding:16px 0;text-decoration:none}
 #downloads h2{font-size:33px}
@@ -47,28 +53,36 @@ const menu = `
 <button class="pill downloads" aria-label="Download files" onclick="document.getElementById('downloads').showModal()">
 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M4 15v6h16v-6"/></svg>
 <span>Downloads</span></button>`;
+const logout = '<form method="post" action="/logout"><button class="pill">Sign out</button></form>';
+const startTab = `<script>
+  if (location.hash === '#records') go(1);
+  if (location.hash === '#stories') go(4);
+</script>`;
 const dialog = `<dialog id="downloads">
 <div class="close"><div class="cap">Private archive</div><form method="dialog"><button class="x" aria-label="Close downloads">×</button></form></div>
 <div class="inner"><h2>Family files</h2><p>These downloads include living relatives. Please keep your copies private.</p>${links.join('')}</div></dialog>`;
 html = html.replace('<title>', '<link rel="icon" href="data:,"><title>')
   .replace('<button class="pill" onclick="lookup()', menu + '<button class="pill" onclick="lookup()')
-  .replace('</header>', '</header>' + dialog);
+  .replace('</svg>Search <kbd>', '</svg><span>Search</span> <kbd>')
+  .replace('class="pill" onclick="lookup()', 'class="pill" aria-label="Search" onclick="lookup()')
+  .replace('</header>', logout + '</header>' + dialog)
+  .replace('</body>', startTab + backGuard + '</body>');
 const data = Buffer.from(html);
 const page = { type: 'text/html; charset=utf-8', data, compressed: gzipSync(data) };
 routes.set('/', page);
 routes.set('/index.html', page);
 html = undefined;
 
-const server = createServer((req, res) => {
+async function handleRequest(req, res) {
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
-  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+  res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   const path = req.url.split('?')[0];
-  if (!['GET', 'HEAD'].includes(req.method)) {
-    res.writeHead(405, { Allow: 'GET, HEAD' }).end();
+  if (!['GET', 'HEAD', 'POST'].includes(req.method)) {
+    res.writeHead(405, { Allow: 'GET, HEAD, POST' }).end();
     return;
   }
   if (path === '/healthz') {
@@ -80,10 +94,7 @@ const server = createServer((req, res) => {
     res.writeHead(403, { 'Content-Type': 'text/plain' }).end('Please open the HTTPS address.');
     return;
   }
-  if (!timingSafeEqual(digest(req.headers.authorization ?? ''), expected)) {
-    res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Private archive", charset="UTF-8"' }).end();
-    return;
-  }
+  if (await authorize(req, res, path) !== true) return;
   const asset = routes.get(path);
   if (!asset) {
     res.writeHead(404).end();
@@ -101,5 +112,11 @@ const server = createServer((req, res) => {
   }
   res.setHeader('Content-Length', body.length);
   res.end(req.method === 'HEAD' ? undefined : body);
+}
+const server = createServer((req, res) => {
+  handleRequest(req, res).catch(() => {
+    if (!res.headersSent) res.writeHead(500);
+    res.end();
+  });
 });
 server.listen(3000, '0.0.0.0', () => console.log('Archive ready on port 3000.'));
