@@ -1,0 +1,11 @@
+# Only commit deployment code and sealed archive files.
+*
+!/.gitignore
+!/.dockerignore
+!/Dockerfile
+!/README.md
+!/*.mjs
+!/test/
+!/test/*.mjs
+!/content/
+!/content/*.enc
