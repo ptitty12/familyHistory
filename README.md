@@ -1,6 +1,6 @@
 # Family history
 
-Private family atlas and four downloads, served by Node.js 24 with no package dependencies. Only encrypted archive content is checked in. The service opens it in memory at startup.
+Private family atlas with eight protected downloads, served by Node.js 24 with no package dependencies. The service opens the documents at startup and decrypts individual scans on demand. Only encrypted archive content belongs in Git.
 
 ## Deploy on Dokploy
 
@@ -14,7 +14,7 @@ Never share the environment file or encryption key with visitors. Store a backup
 
 The included shared password is short. For a public-facing deployment, set a stronger `LOGIN_PASSWORD` (at least 12 characters) in the runtime environment and redeploy. Removing this override reactivates the sealed password. To replace the account list or the sealed password, create a private JSON file outside the repository with a `users` object mapping usernames to display names and a `password` string. Run `node --env-file=../Dokploy-private.env accounts.mjs ../private-accounts.json`. Back up the new credentials securely, remove the temporary plaintext file and commit only `content/accounts.enc`.
 
- If the archive key leaks, assume any previously downloaded encrypted files can be read.
+If the archive key leaks, assume any previously downloaded encrypted files can be read.
 
 [Build settings](https://docs.dokploy.com/docs/core/applications/build-type) · [Environment](https://docs.dokploy.com/docs/core/variables) · [Domains](https://docs.dokploy.com/docs/core/domains/others)
 
@@ -31,10 +31,17 @@ Visit http://127.0.0.1:3000 on the same machine. Never expose the bare HTTP port
 
 ## Updating the archive
 
-Run on a trusted machine with Node.js 24. Supply the original atlas export and documents in order. The web viewer expects this atlas template with embedded JPEGs. The HTML download preserves the original.
+Use Node.js 24 on a trusted machine. Keep all source files and the private environment file outside this checkout. Pass the files in the order below. The first argument must be an offline atlas export with embedded JPEG scans. The smaller phone edition is a separate download.
 
 ```sh
-node --env-file=../Dokploy-private.env pack.mjs ../atlas.html ../book.pdf ../research.xlsx ../genealogy.ged
+node --env-file=../Dokploy-private.env pack.mjs \
+  ../atlas.html ../phone.html ../fieldbook.pdf ../discoveries.pdf \
+  ../service.pdf ../book.pdf ../research.xlsx ../genealogy.ged
+node --test test/atlas.mjs
 ```
 
-Review and commit only the sealed files in `content/` and deploy again. The format uses AES-256-GCM with a fresh 12-byte nonce per document, the 16-byte tag and ciphertext. The original random 32-byte key is hex encoded. If lost, it cannot be recovered from Git. Retain your original offline exports.
+The first PDF is the current illustrated guide. The other PDFs contain earlier discoveries, service records and the original family book. The workbook tracks the evidence for each relationship. The GEDCOM export uses notes for tentative relationships that should not be imported as established households.
+
+The packer verifies the archive key against the existing accounts, extracts JPEG data into numbered scans and verifies each new encrypted file. It preserves unchanged ciphertext. The signed-in viewer requests images separately. Downloading the full atlas reassembles the original HTML with embedded scans. Keep the atlas and its numbered scans together in the same commit. Review the changes under `content/` and confirm that only sealed `.enc` files are staged there. The packer leaves the account file unchanged.
+
+The archive uses AES-256-GCM with a fresh 12-byte nonce, a 16-byte tag and ciphertext for each new file. The document or scan identifier is authenticated. The original random 32-byte key is hex encoded. If lost, it cannot be recovered from Git. Retain your original offline exports.
