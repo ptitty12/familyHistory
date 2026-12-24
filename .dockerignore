@@ -1,6 +1,7 @@
 *
 !server.mjs
 !archive.mjs
+!atlas.mjs
 !access.mjs
 !screens.mjs
 !content

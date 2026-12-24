@@ -2,6 +2,9 @@ import { createAccess } from './access.mjs';
 import { backGuard } from './screens.mjs';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { pipeline } from 'node:stream/promises';
+import { offlineAtlas } from './atlas.mjs';
 import { gzipSync } from 'node:zlib';
 import { archiveKey, documents, openDocument } from './archive.mjs';
 
@@ -9,29 +12,34 @@ const key = archiveKey(process.env.ARCHIVE_KEY);
 const authorize = createAccess(key);
 const routes = new Map();
 const links = [];
-let html;
+const content = id => new URL('./content/' + id + '.enc', import.meta.url);
+async function readScan(number) {
+  const id = 'scan-' + number;
+  return openDocument(key, id, await readFile(content(id)));
+}
+let atlas;
 for (const [id, ext, type, title] of documents) {
   let data;
   try {
-    const sealed = readFileSync(new URL('./content/' + id + '.enc', import.meta.url));
+    const sealed = readFileSync(content(id));
     data = openDocument(key, id, sealed);
   } catch {
     throw new Error('Cannot open ' + id + '. Check ARCHIVE_KEY and encrypted content.');
   }
   const file = id + '.' + ext;
-  routes.set('/downloads/' + file, { type, data, file });
+  if (id === 'atlas') {
+    atlas = JSON.parse(data);
+    routes.set('/downloads/' + file, { type, file, size: atlas.size, stream: () => offlineAtlas(atlas.html, readScan) });
+    for (let number = 1; number <= atlas.count; number++) {
+      routes.set('/scans/' + number + '.jpg', { type: 'image/jpeg', scan: number });
+    }
+  } else {
+    routes.set('/downloads/' + file, { type, data, file });
+  }
   links.push('<a href="/downloads/' + file + '" download>' + title +
     ' <small>' + ext.toUpperCase() + '</small></a>');
-  if (id === 'atlas') html = data.toString('utf8');
 }
 
-// Leave the downloadable original intact. Serve the web version with separate scans.
-let number = 0;
-html = html.replace(/data:image\/jpeg;base64,([a-zA-Z0-9+/=]+)/g, (_, base64) => {
-  const url = '/scans/' + (++number) + '.jpg';
-  routes.set(url, { type: 'image/jpeg', data: Buffer.from(base64, 'base64') });
-  return url;
-});
 const menu = `
 <style>
 .downloads{margin-left:auto;margin-right:8px}
@@ -61,7 +69,9 @@ const startTab = `<script>
 const dialog = `<dialog id="downloads">
 <div class="close"><div class="cap">Private archive</div><form method="dialog"><button class="x" aria-label="Close downloads">×</button></form></div>
 <div class="inner"><h2>Family files</h2><p>These downloads include living relatives. Please keep your copies private.</p>${links.join('')}</div></dialog>`;
-html = html.replace('<title>', '<link rel="icon" href="data:,"><title>')
+// Keep offscreen gallery scans out of the initial page load.
+const html = atlas.html.replaceAll('<img src=', '<img loading="lazy" decoding="async" src=')
+  .replace('<title>', '<link rel="icon" href="data:,"><title>')
   .replace('<button class="pill" onclick="lookup()', menu + '<button class="pill" onclick="lookup()')
   .replace('</svg>Search <kbd>', '</svg><span>Search</span> <kbd>')
   .replace('class="pill" onclick="lookup()', 'class="pill" aria-label="Search" onclick="lookup()')
@@ -71,7 +81,7 @@ const data = Buffer.from(html);
 const page = { type: 'text/html; charset=utf-8', data, compressed: gzipSync(data) };
 routes.set('/', page);
 routes.set('/index.html', page);
-html = undefined;
+
 
 async function handleRequest(req, res) {
   res.setHeader('Cache-Control', 'private, no-store');
@@ -102,7 +112,13 @@ async function handleRequest(req, res) {
   }
   res.setHeader('Content-Type', asset.type);
   if (asset.file) res.setHeader('Content-Disposition', 'attachment; filename="' + asset.file + '"');
-  let body = asset.data;
+  if (asset.stream) {
+    res.setHeader('Content-Length', asset.size);
+    if (req.method === 'HEAD') return res.end();
+    await pipeline(asset.stream(), res);
+    return;
+  }
+  let body = asset.scan ? await readScan(asset.scan) : asset.data;
   if (asset.compressed) {
     res.setHeader('Vary', 'Accept-Encoding');
     if (/(^|,\s*)gzip\s*(,|$)/i.test(req.headers['accept-encoding'] || '')) {
@@ -115,8 +131,9 @@ async function handleRequest(req, res) {
 }
 const server = createServer((req, res) => {
   handleRequest(req, res).catch(() => {
-    if (!res.headersSent) res.writeHead(500);
-    res.end();
+    if (res.headersSent) return res.destroy();
+    res.removeHeader('Content-Length');
+    res.writeHead(500).end();
   });
 });
 server.listen(3000, '0.0.0.0', () => console.log('Archive ready on port 3000.'));

@@ -2,7 +2,11 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
 export const documents = [
   ['atlas', 'html', 'text/html', 'Offline family atlas'],
-  ['book', 'pdf', 'application/pdf', 'Illustrated family book'],
+  ['phone', 'html', 'text/html', 'Offline atlas for phones'],
+  ['fieldbook', 'pdf', 'application/pdf', 'Latest discoveries'],
+  ['discoveries', 'pdf', 'application/pdf', 'Earlier discoveries'],
+  ['service', 'pdf', 'application/pdf', 'Military service records'],
+  ['book', 'pdf', 'application/pdf', 'Original illustrated family book'],
   ['research', 'xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Research workbook'],
   ['genealogy', 'ged', 'application/octet-stream', 'Genealogy export'],
 ];
