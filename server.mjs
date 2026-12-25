@@ -1,7 +1,7 @@
 import { createAccess } from './access.mjs';
 import { backGuard } from './screens.mjs';
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { offlineAtlas } from './atlas.mjs';
@@ -11,7 +11,9 @@ import { archiveKey, documents, openDocument } from './archive.mjs';
 const key = archiveKey(process.env.ARCHIVE_KEY);
 const authorize = createAccess(key);
 const routes = new Map();
-const links = [];
+const latest = new Set(['guide', 'register', 'collection']);
+const latestLinks = [];
+const archiveLinks = [];
 const content = id => new URL('./content/' + id + '.enc', import.meta.url);
 async function readScan(number) {
   const id = 'scan-' + number;
@@ -19,6 +21,17 @@ async function readScan(number) {
 }
 let atlas;
 for (const [id, ext, type, title] of documents) {
+  const file = id + '.' + ext;
+  const links = latest.has(id) ? latestLinks : archiveLinks;
+  links.push('<a href="/downloads/' + file + '" download>' + title +
+    ' <small>' + ext.toUpperCase() + '</small></a>');
+  // Avoid keeping a second copy of the offline atlas in memory inside the ZIP.
+  if (ext === 'zip') {
+    const size = statSync(content(id)).size - 28; // IV and authentication tag
+    routes.set('/downloads/' + file, { type, file, size, load: async () =>
+      openDocument(key, id, await readFile(content(id))) });
+    continue;
+  }
   let data;
   try {
     const sealed = readFileSync(content(id));
@@ -26,7 +39,6 @@ for (const [id, ext, type, title] of documents) {
   } catch {
     throw new Error('Cannot open ' + id + '. Check ARCHIVE_KEY and encrypted content.');
   }
-  const file = id + '.' + ext;
   if (id === 'atlas') {
     atlas = JSON.parse(data);
     routes.set('/downloads/' + file, { type, file, size: atlas.size, stream: () => offlineAtlas(atlas.html, readScan) });
@@ -36,8 +48,6 @@ for (const [id, ext, type, title] of documents) {
   } else {
     routes.set('/downloads/' + file, { type, data, file });
   }
-  links.push('<a href="/downloads/' + file + '" download>' + title +
-    ' <small>' + ext.toUpperCase() + '</small></a>');
 }
 
 const menu = `
@@ -56,6 +66,8 @@ header form button{white-space:nowrap}
 #downloads{width:min(430px,93vw);color:var(--ink)}
 #downloads .inner a{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding:16px 0;text-decoration:none}
 #downloads h2{font-size:33px}
+#downloads .cap.group{margin-top:24px}
+#downloads small{flex-shrink:0}
 @media(max-width:580px){.downloads{margin-right:5px}.downloads span{display:none}header .downloads{padding:11px}}
 </style>
 <button class="pill downloads" aria-label="Download files" onclick="document.getElementById('downloads').showModal()">
@@ -68,7 +80,9 @@ const startTab = `<script>
 </script>`;
 const dialog = `<dialog id="downloads">
 <div class="close"><div class="cap">Private archive</div><form method="dialog"><button class="x" aria-label="Close downloads">×</button></form></div>
-<div class="inner"><h2>Family files</h2><p>These downloads include living relatives. Please keep your copies private.</p>${links.join('')}</div></dialog>`;
+<div class="inner"><h2>Family files</h2><p>These downloads include living relatives. Please keep your copies private.</p>
+<div class="cap group">Latest research</div>${latestLinks.join('')}
+<div class="cap group">Complete archive</div>${archiveLinks.join('')}</div></dialog>`;
 // Keep offscreen gallery scans out of the initial page load.
 const html = atlas.html.replaceAll('<img src=', '<img loading="lazy" decoding="async" src=')
   .replace('<title>', '<link rel="icon" href="data:,"><title>')
@@ -112,6 +126,11 @@ async function handleRequest(req, res) {
   }
   res.setHeader('Content-Type', asset.type);
   if (asset.file) res.setHeader('Content-Disposition', 'attachment; filename="' + asset.file + '"');
+  if (asset.load) {
+    res.setHeader('Content-Length', asset.size);
+    if (req.method === 'HEAD') return res.end();
+    return res.end(await asset.load());
+  }
   if (asset.stream) {
     res.setHeader('Content-Length', asset.size);
     if (req.method === 'HEAD') return res.end();

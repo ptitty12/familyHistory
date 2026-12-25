@@ -11,7 +11,7 @@ const key = archiveKey(process.env.ARCHIVE_KEY);
 // Refuse to replace content with a key that cannot open the existing accounts.
 openDocument(key, 'accounts', readFileSync('content/accounts.enc'));
 
-const signatures = { html: '<!doctype html>', pdf: '%PDF-', xlsx: 'PK', ged: '0 HEAD' };
+const signatures = { html: '<!doctype html>', pdf: '%PDF-', xlsx: 'PK', ged: '0 HEAD', zip: 'PK\x03\x04' };
 const inputs = documents.map(([id, ext], i) => {
   const bytes = readFileSync(files[i]);
   if (!bytes.subarray(0, 40).toString().startsWith(signatures[ext])) {

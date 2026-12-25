@@ -1,6 +1,6 @@
 # Family history
 
-Private family atlas with eight protected downloads, served by Node.js 24 with no package dependencies. The service opens the documents at startup and decrypts individual scans on demand. Only encrypted archive content belongs in Git.
+Private family atlas with eleven protected downloads, served by Node.js 24 with no package dependencies. The service decrypts individual scans and the research ZIP on demand. Only encrypted archive content belongs in Git.
 
 ## Deploy on Dokploy
 
@@ -36,11 +36,12 @@ Use Node.js 24 on a trusted machine. Keep all source files and the private envir
 ```sh
 node --env-file=../Dokploy-private.env pack.mjs \
   ../atlas.html ../phone.html ../fieldbook.pdf ../discoveries.pdf \
-  ../service.pdf ../book.pdf ../research.xlsx ../genealogy.ged
+  ../service.pdf ../book.pdf ../research.xlsx ../genealogy.ged \
+  ../guide.pdf ../register.xlsx ../collection.zip
 node --test test/atlas.mjs
 ```
 
-The first PDF is the current illustrated guide. The other PDFs contain earlier discoveries, service records and the original family book. The workbook tracks the evidence for each relationship. The GEDCOM export uses notes for tentative relationships that should not be imported as established households.
+The final three files appear under **Latest research**. Include the current illustrated report, the research register and a ZIP with the full census pages. Keep the earlier field guide, discoveries, service records and family book in their original positions. The workbook tracks the evidence for each relationship. The GEDCOM export uses notes for tentative relationships that should not be imported as established households.
 
 The packer verifies the archive key against the existing accounts, extracts JPEG data into numbered scans and verifies each new encrypted file. It preserves unchanged ciphertext. The signed-in viewer requests images separately. Downloading the full atlas reassembles the original HTML with embedded scans. Keep the atlas and its numbered scans together in the same commit. Review the changes under `content/` and confirm that only sealed `.enc` files are staged there. The packer leaves the account file unchanged.
 

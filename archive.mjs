@@ -3,12 +3,15 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 export const documents = [
   ['atlas', 'html', 'text/html', 'Offline family atlas'],
   ['phone', 'html', 'text/html', 'Offline atlas for phones'],
-  ['fieldbook', 'pdf', 'application/pdf', 'Latest discoveries'],
+  ['fieldbook', 'pdf', 'application/pdf', 'Earlier illustrated field guide'],
   ['discoveries', 'pdf', 'application/pdf', 'Earlier discoveries'],
   ['service', 'pdf', 'application/pdf', 'Military service records'],
   ['book', 'pdf', 'application/pdf', 'Original illustrated family book'],
   ['research', 'xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Research workbook'],
   ['genealogy', 'ged', 'application/octet-stream', 'Genealogy export'],
+  ['guide', 'pdf', 'application/pdf', 'Latest illustrated report'],
+  ['register', 'xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Latest research register'],
+  ['collection', 'zip', 'application/zip', 'Latest research and full census pages'],
 ];
 
 export function archiveKey(value) {
